@@ -1,0 +1,12 @@
+Toy Forest Racer Source Code License
+
+You are allowed to:
+✔ Use commercially
+✔ Modify the code
+✔ Publish games built using this code
+
+You are NOT allowed to:
+✖ Resell or redistribute this source code
+✖ Claim original authorship
+
+Copyright © 2025

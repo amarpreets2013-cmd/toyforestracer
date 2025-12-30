@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toy Forest Racer: Wheel Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; font-family: 'Arial Rounded MT Bold', sans-serif; }
+        #ui { position: absolute; top: 20px; left: 20px; color: #fff; font-size: 32px; text-shadow: 3px 3px #ff4444; z-index: 10; }
+        #instructions { position: absolute; bottom: 20px; width: 100%; text-align: center; color: white; font-size: 18px; text-shadow: 2px 2px #000; }
+    </style>
+</head>
+<body>
+    <div id="ui">⭐ <span id="score">0</span></div>
+    <div id="instructions">ARROW KEYS to Drive | Watch the Wheels Spin!</div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // --- ENGINE SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0x87CEEB, 60, 220);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const sun = new THREE.DirectionalLight(0xffffff, 2);
+        sun.position.set(20, 40, 10);
+        scene.add(sun);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+
+        // --- WORLD ---
+        const roadWidth = 28;
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshPhongMaterial({ color: 0x55aa44 }));
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
+
+        const road = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, 2000), new THREE.MeshPhongMaterial({ color: 0xc4a484 }));
+        road.rotation.x = -Math.PI / 2; road.position.y = 0.02;
+        scene.add(road);
+
+        // --- CLOUDS & SCENERY ---
+        const clouds = [];
+        for(let i=0; i<20; i++) {
+            const cloud = new THREE.Group();
+            const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+            for(let j=0; j<6; j++) {
+                const part = new THREE.Mesh(new THREE.SphereGeometry(3 + Math.random()*2), mat);
+                part.position.set(j*2.5, Math.random()*2, Math.random()*2);
+                cloud.add(part);
+            }
+            cloud.position.set((Math.random()-0.5)*400, 35, -Math.random()*400);
+            scene.add(cloud);
+            clouds.push(cloud);
+        }
+
+        const scenery = [];
+        function spawnTree(side) {
+            const tree = new THREE.Group();
+            const h = 1.5 + Math.random() * 2.5;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, h), new THREE.MeshPhongMaterial({color: 0x5c3a21}));
+            const top = new THREE.Mesh(new THREE.SphereGeometry(h * 0.9), new THREE.MeshPhongMaterial({color: 0x2d5a27}));
+            top.position.y = h; tree.add(trunk, top);
+            tree.position.set(side * (roadWidth/2 + 3 + Math.random() * 30), h/2, -200);
+            scene.add(tree);
+            scenery.push(tree);
+        }
+
+        // --- CAR FACTORY (Now with Wheels) ---
+        function createDetailedCar(color) {
+            const group = new THREE.Group();
+            group.userData.wheels = []; // Store wheel refs for animation
+
+            // Main Chassis
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.7, 3), new THREE.MeshPhongMaterial({ color }));
+            body.position.y = 0.6;
+            group.add(body);
+
+            // Roof
+            const roof = new THREE.Mesh(new THREE.SphereGeometry(0.8), new THREE.MeshPhongMaterial({ color: 0xffffff }));
+            roof.scale.set(1.1, 0.8, 0.9); roof.position.set(0, 1.1, 0.2);
+            group.add(roof);
+
+            // Wheel Setup
+            const wheelGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.35, 16);
+            const wheelMat = new THREE.MeshPhongMaterial({ color: 0x222222 });
+            const hubMat = new THREE.MeshPhongMaterial({ color: 0xcccccc }); // Silver hubcap
+            
+            const wPositions = [
+                {x: -0.9, z: 1}, {x: 0.9, z: 1}, // Front
+                {x: -0.9, z: -1}, {x: 0.9, z: -1} // Back
+            ];
+
+            wPositions.forEach(pos => {
+                const wheelGroup = new THREE.Group();
+                const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+                wheel.rotation.z = Math.PI / 2;
+                
+                const hub = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.1), hubMat);
+                hub.position.x = 0.2; // Hubcap detail
+                
+                wheelGroup.add(wheel, hub);
+                wheelGroup.position.set(pos.x, 0.45, pos.z);
+                group.add(wheelGroup);
+                group.userData.wheels.push(wheelGroup);
+            });
+
+            return group;
+        }
+
+        const player = createDetailedCar(0xff4444);
+        player.position.set(0, 0, -5);
+        scene.add(player);
+
+        const gameObjects = [];
+        const keys = { left: false, right: false };
+        let score = 0, speed = 0.9, gameOver = false;
+
+        window.onkeydown = (e) => { if(e.key.includes("Left")) keys.left = true; if(e.key.includes("Right")) keys.right = true; };
+        window.onkeyup = (e) => { if(e.key.includes("Left")) keys.left = false; if(e.key.includes("Right")) keys.right = false; };
+
+        function spawnTraffic() {
+            const enemy = createDetailedCar(new THREE.Color().setHSL(Math.random(), 0.7, 0.5));
+            enemy.userData.speed = 0.2 + Math.random() * 0.5;
+            enemy.rotation.y = Math.PI;
+            enemy.position.set((Math.random() - 0.5) * (roadWidth - 6), 0, -200);
+            scene.add(enemy);
+            gameObjects.push(enemy);
+        }
+
+        function animate() {
+            if (gameOver) return;
+            requestAnimationFrame(animate);
+
+            // Player Steering
+            if (keys.left && player.position.x > -roadWidth/2 + 2) player.position.x -= 0.5;
+            if (keys.right && player.position.x < roadWidth/2 - 2) player.position.x += 0.5;
+            player.rotation.z = THREE.MathUtils.lerp(player.rotation.z, (keys.left ? 0.2 : keys.right ? -0.2 : 0), 0.1);
+
+            // Spin Player Wheels
+            player.userData.wheels.forEach(w => w.rotation.x += 0.2);
+
+            // Environment Loop
+            clouds.forEach(c => { c.position.z += speed * 0.3; if(c.position.z > 100) c.position.z = -500; });
+            scenery.forEach((t, i) => { t.position.z += speed; if(t.position.z > 50) { scene.remove(t); scenery.splice(i, 1); } });
+
+            // Traffic Loop
+            gameObjects.forEach((enemy, i) => {
+                enemy.position.z += (speed + enemy.userData.speed);
+                
+                // Spin Enemy Wheels (Wrong direction since they face us)
+                enemy.userData.wheels.forEach(w => w.rotation.x -= 0.2);
+
+                const pBox = new THREE.Box3().setFromObject(player);
+                const eBox = new THREE.Box3().setFromObject(enemy);
+                if (pBox.intersectsBox(eBox)) {
+                    gameOver = true;
+                    alert("Wheel Crash! Score: " + score);
+                    location.reload();
+                }
+                if (enemy.position.z > 20) {
+                    scene.remove(enemy);
+                    gameObjects.splice(i, 1);
+                    score += 10;
+                    document.getElementById('score').innerText = score;
+                }
+            });
+
+            if (Math.random() < 0.04) spawnTraffic();
+            if (Math.random() < 0.5) { spawnTree(1); spawnTree(-1); }
+
+            speed += 0.0001;
+            camera.position.set(player.position.x * 0.3, 11, 16);
+            camera.lookAt(player.position.x, 0, -20);
+            renderer.render(scene, camera);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
